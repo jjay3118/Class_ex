@@ -46,6 +46,10 @@
     }, 3000);
   }
 
+  engine.onSaveError = function () {
+    toast('저장하지 못했습니다! 화면을 닫지 말고 학급 설정에서 JSON 백업을 받아 주세요.', 'error');
+  };
+
   function openModal(title, htmlContent, onBind) {
     modalTitle.textContent = title;
     modalBody.innerHTML = htmlContent;
@@ -69,6 +73,9 @@
     const cls = engine.state.classroom;
     loginClassTitle.textContent = cls.name;
     stuClassCodeInput.value = cls.classCode;
+    // 공용 기기에서 앞 사람의 PIN이 남지 않도록 비움
+    stuPinInput.value = '';
+    teacherPinInput.value = '';
 
     const sorted = engine.state.students.slice().sort(function (a, b) { return a.number - b.number; });
     stuSelect.innerHTML = sorted.map(function (s) {

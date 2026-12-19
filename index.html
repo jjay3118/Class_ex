@@ -34,7 +34,7 @@
           </div>
           <div class="form-group">
             <label for="stu-pin">4자리 비밀번호 (PIN)</label>
-            <input type="password" id="stu-pin" inputmode="numeric" maxlength="6" placeholder="기본 PIN: 1234" value="1234" required />
+            <input type="password" id="stu-pin" inputmode="numeric" maxlength="6" placeholder="PIN 입력" autocomplete="off" required />
           </div>
           <button type="submit" class="btn btn-primary btn-block">내 지갑 열기</button>
           <p class="hint-text">데모 체험: 학급코드 <strong>5010</strong> / 학생 선택 / PIN <strong>1234</strong></p>
@@ -44,10 +44,9 @@
         <form id="teacher-login-form" class="login-form hidden">
           <div class="form-group">
             <label for="teacher-pin">교사 관리자 PIN</label>
-            <input type="password" id="teacher-pin" inputmode="numeric" maxlength="8" placeholder="기본 PIN: 0000" value="0000" required />
+            <input type="password" id="teacher-pin" inputmode="numeric" maxlength="8" placeholder="PIN 입력" autocomplete="off" required />
           </div>
           <button type="submit" class="btn btn-primary btn-block">중앙은행(교사 모드) 접속</button>
-          <p class="hint-text">데모 체험 기본 교사 PIN: <strong>0000</strong> (설정에서 변경 가능)</p>
         </form>
       </div>
     </section>

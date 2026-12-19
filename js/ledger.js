@@ -251,7 +251,7 @@
     // 샘플 정기 세금 고지서 (1번, 3번 학생에게 자리세 고지)
     engine.issueTaxInvoice('12월 자리 임대료', ['stu_1', 'stu_2', 'stu_3', 'stu_4', 'stu_5', 'stu_6'], 100, new Date(Date.now() + 7 * 86400000).toISOString());
     // 1번 학생 세금 납부 완료 처리
-    const firstInv = state.taxInvoices[0];
+    const firstInv = state.taxInvoices.find(function (i) { return i.studentId === 'stu_1'; });
     if (firstInv) {
       engine.payTaxInvoice(firstInv.id, 'stu_1');
     }
@@ -277,6 +277,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
     } catch (e) {
       console.error('Failed to save state:', e);
+      if (typeof this.onSaveError === 'function') this.onSaveError(e);
     }
   };
 
@@ -325,11 +326,15 @@
     const totalSavings = this.state.savingsSubscriptions
       .filter(function (sub) { return sub.status === 'ACTIVE'; })
       .reduce(function (sum, sub) { return sum + sub.principal; }, 0);
+    const totalGroups = (this.state.groups || []).reduce(function (sum, g) {
+      return sum + self.getGroupBalance(g.id);
+    }, 0);
     return {
       checking: totalChecking,
       savings: totalSavings,
+      groups: totalGroups,
       treasury: this.getTreasuryBalance(),
-      total: totalChecking + totalSavings
+      total: totalChecking + totalSavings + totalGroups
     };
   };
 
@@ -418,6 +423,26 @@
     stu.creditScore = Math.max(300, (stu.creditScore || 700) - 10);
     this.save();
     return tx;
+  };
+
+  /**
+   * 이번 지급 주기(주급: 월요일 시작 이번 주, 월급: 이번 달)에 이미 급여를 받은 학생 목록
+   */
+  LedgerEngine.prototype.getAlreadyPaidStudents = function (studentIds) {
+    const self = this;
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+
+    return studentIds.map(function (id) { return self.getStudent(id); }).filter(function (stu) {
+      if (!stu || !stu.jobId) return false;
+      const job = self.state.jobs.find(function (j) { return j.id === stu.jobId; });
+      if (!job) return false;
+      const periodStart = job.cycle === 'monthly' ? monthStart : weekStart;
+      return self.state.payslips.some(function (p) {
+        return p.studentId === stu.id && new Date(p.createdAt) >= periodStart;
+      });
+    });
   };
 
   LedgerEngine.prototype.runBatchPayroll = function (studentIds, memo) {
@@ -513,9 +538,18 @@
     return sub;
   };
 
+  // 만기일 당일 0시부터 만기로 처리 (가입 시각과 무관)
+  LedgerEngine.prototype.isSavingsMatured = function (sub) {
+    const m = new Date(sub.maturityDate);
+    return new Date() >= new Date(m.getFullYear(), m.getMonth(), m.getDate());
+  };
+
   LedgerEngine.prototype.settleSavings = function (subscriptionId, isEarlyCancel) {
     const sub = this.state.savingsSubscriptions.find(function (s) { return s.id === subscriptionId; });
     if (!sub || sub.status !== 'ACTIVE') throw new Error('정산 가능한 활성 예·적금이 아닙니다.');
+    if (!isEarlyCancel && !this.isSavingsMatured(sub)) {
+      throw new Error(`아직 만기 전입니다. (만기일 ${formatShortDate(sub.maturityDate)})`);
+    }
 
     const stu = this.getStudent(sub.studentId);
     if (!stu) throw new Error('학생을 찾을 수 없습니다.');
@@ -756,6 +790,20 @@
     return stk;
   };
 
+  // 오늘 더 보낼 수 있는 금액 (한도 0은 송금 금지)
+  LedgerEngine.prototype.getP2PRemainingToday = function (studentId) {
+    const stu = this.getStudent(studentId);
+    if (!stu) return 0;
+    const setting = this.state.classroom.p2pDailyLimit;
+    const limit = setting == null ? 500 : Number(setting) || 0;
+    const today = new Date().toDateString();
+    const sentToday = this.state.transactions.reduce(function (sum, tx) {
+      const isMine = tx.type === TX_TYPES.P2P_TRANSFER && tx.fromAccountId === stu.accountId;
+      return isMine && new Date(tx.createdAt).toDateString() === today ? sum + tx.amount : sum;
+    }, 0);
+    return Math.max(0, limit - sentToday);
+  };
+
   LedgerEngine.prototype.transferP2P = function (fromStudentId, toStudentId, amount, memo) {
     if (fromStudentId === toStudentId) throw new Error('본인에게는 송금할 수 없습니다.');
     const fromStu = this.getStudent(fromStudentId);
@@ -763,9 +811,9 @@
     if (!fromStu || !toStu) throw new Error('송금 대상을 찾을 수 없습니다.');
 
     const amt = Math.round(Number(amount));
-    const limit = Number(this.state.classroom.p2pDailyLimit || 500);
-    if (amt > limit) {
-      throw new Error(`1회/일일 송금 한도(${limit})를 초과했습니다.`);
+    const remaining = this.getP2PRemainingToday(fromStudentId);
+    if (amt > remaining) {
+      throw new Error(`하루 송금 한도를 초과했습니다. (오늘 남은 한도: ${remaining})`);
     }
 
     const tx = this.recordTransaction({
@@ -865,15 +913,14 @@
   LedgerEngine.prototype.distributeGroupFunds = function (groupId) {
     const grp = this.getGroup(groupId);
     if (!grp) throw new Error('모둠을 찾을 수 없습니다.');
-    if (!grp.memberIds || !grp.memberIds.length) throw new Error('분배할 모둠원이 없습니다.');
+    const self = this;
+    const members = (grp.memberIds || []).map(function (id) { return self.getStudent(id); }).filter(Boolean);
+    if (!members.length) throw new Error('분배할 모둠원이 없습니다.');
     const balance = this.getGroupBalance(groupId);
-    const share = Math.floor(balance / grp.memberIds.length);
+    const share = Math.floor(balance / members.length);
     if (share <= 0) throw new Error('모둠원에게 균등 분배할 잔액이 부족합니다.');
 
-    const self = this;
-    grp.memberIds.forEach(function (stuId) {
-      const stu = self.getStudent(stuId);
-      if (!stu) return;
+    members.forEach(function (stu) {
       self.recordTransaction({
         fromAccountId: grp.accountId,
         toAccountId: stu.accountId,
@@ -884,6 +931,57 @@
     });
     this.save();
     return share;
+  };
+
+  /**
+   * 모둠방 삭제: 남은 돈은 모둠원에게 균등 분배하고, 나누어떨어지지 않는 금액은 국고로 보냅니다.
+   */
+  LedgerEngine.prototype.deleteGroup = function (groupId) {
+    const grp = this.getGroup(groupId);
+    if (!grp) throw new Error('모둠을 찾을 수 없습니다.');
+    if (this.getGroupBalance(groupId) < 0) {
+      throw new Error('모둠 통장이 마이너스입니다. 잔액을 0 이상으로 맞춘 뒤 삭제해 주세요.');
+    }
+
+    const self = this;
+    const memberCount = (grp.memberIds || []).filter(function (id) { return self.getStudent(id); }).length;
+    const share = memberCount ? Math.floor(this.getGroupBalance(groupId) / memberCount) : 0;
+    if (share > 0) this.distributeGroupFunds(groupId);
+
+    const remainder = this.getGroupBalance(groupId);
+    if (remainder > 0) {
+      this.recordTransaction({
+        fromAccountId: grp.accountId,
+        toAccountId: this.state.treasury.accountId,
+        amount: remainder,
+        type: TX_TYPES.GROUP_DISTRIBUTE,
+        memo: `${grp.name} 삭제 후 남은 금액 국고 귀속`
+      });
+    }
+
+    this.state.groups = this.state.groups.filter(function (g) { return g.id !== groupId; });
+    delete this.state.accounts[grp.accountId];
+    this.save();
+    return { share: share, remainder: remainder };
+  };
+
+  /**
+   * 명단 초기화: 학생과 학생에게 딸린 기록, 모둠을 비웁니다.
+   * 거래 원장, 국고, 직업·상품·종목 설정은 유지합니다.
+   */
+  LedgerEngine.prototype.resetRoster = function () {
+    const state = this.state;
+    state.students.concat(state.groups || []).forEach(function (owner) {
+      delete state.accounts[owner.accountId];
+    });
+    state.students = [];
+    state.groups = [];
+    state.payslips = [];
+    state.savingsSubscriptions = [];
+    state.taxInvoices = [];
+    state.coupons = [];
+    state.stockHoldings = [];
+    this.save();
   };
 
   LedgerEngine.prototype.postGroupNote = function (groupId, authorName, content) {

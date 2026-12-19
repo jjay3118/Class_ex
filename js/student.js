@@ -181,7 +181,7 @@
 
         ctx.openModal('친구에게 송금하기', `
           <form id="modal-p2p-form">
-            <p>내 잔액: <strong>${fmt(cash, unit)}</strong> (1회 한도: ${fmt(state.classroom.p2pDailyLimit, unit)})</p>
+            <p>내 잔액: <strong>${fmt(cash, unit)}</strong> (오늘 남은 송금 한도: ${fmt(engine.getP2PRemainingToday(stu.id), unit)})</p>
             <div class="form-group">
               <label>받는 친구</label>
               <select id="p2p-to" required>${options}</select>

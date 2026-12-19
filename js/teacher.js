@@ -119,7 +119,7 @@
           <div class="stat-card">
             <div class="stat-label">학급 총 통화량</div>
             <div class="stat-value">${fmt(supply.total, unit)}</div>
-            <div class="stat-sub">현금 ${fmt(supply.checking)} + 예적금 ${fmt(supply.savings)}</div>
+            <div class="stat-sub">현금 ${fmt(supply.checking)} + 예적금 ${fmt(supply.savings)} + 모둠 ${fmt(supply.groups)}</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">학급 국고 (세수 잔액)</div>
@@ -326,6 +326,11 @@
           modalEl.querySelector('#modal-payroll-form').onsubmit = function (e) {
             e.preventDefault();
             const memo = modalEl.querySelector('#payroll-memo').value.trim();
+            const paid = engine.getAlreadyPaidStudents(selectedIds);
+            if (paid.length) {
+              const names = paid.map(function (s) { return `${s.number}번 ${s.name}`; }).join(', ');
+              if (!confirm(`이번 주(월급은 이번 달)에 이미 급여를 받은 학생이 ${paid.length}명 있습니다.\n${names}\n\n그래도 한 번 더 지급할까요?`)) return;
+            }
             const slips = engine.runBatchPayroll(selectedIds, memo);
             ctx.closeModal();
             ctx.toast(`${slips.length}명에게 급여를 지급했습니다.`, 'success');
@@ -552,7 +557,8 @@
             }
 
             if (modalEl.querySelector('#bulk-replace-mode').checked) {
-              state.students = [];
+              if (!confirm(`기존 학생 ${state.students.length}명과 이 학생들의 잔액, 예적금, 고지서, 쿠폰, 주식, 모둠방이 모두 삭제됩니다.\n되돌릴 수 없으니 먼저 JSON 백업을 받아 두세요.\n\n계속할까요?`)) return;
+              engine.resetRoster();
             }
 
             items.forEach(function (item) {
@@ -742,7 +748,7 @@
             <td class="text-right text-plus">${fmt(sub.expectedPayout, unit)} (${sub.interestRate}%)</td>
             <td>${L.formatShortDate(sub.maturityDate)}</td>
             <td class="text-right">
-              <button class="btn btn-success btn-sm" data-settle-sub="${sub.id}">만기정산</button>
+              <button class="btn btn-success btn-sm" data-settle-sub="${sub.id}" ${engine.isSavingsMatured(sub) ? '' : 'disabled title="만기일부터 정산할 수 있습니다"'}>만기정산</button>
               <button class="btn btn-outline btn-sm" data-cancel-sub="${sub.id}">중도해지</button>
             </td>
           </tr>
@@ -1280,7 +1286,7 @@
                 </div>
               </div>
               <div class="form-group">
-                <label>학생 간 1회 송금 한도</label>
+                <label>학생 1인당 하루 송금 한도 (0이면 송금 금지)</label>
                 <input type="number" id="set-p2p" min="0" value="${cls.p2pDailyLimit}" required />
               </div>
               <button type="submit" class="btn btn-primary btn-block">설정 저장</button>
@@ -1580,12 +1586,13 @@
         };
 
         modalEl.querySelector('#btn-grp-delete').onclick = function () {
-          if (!confirm(`'${grp.name}' 모둠방을 삭제하시겠습니까?`)) return;
-          engine.state.groups = engine.state.groups.filter(function (g) { return g.id !== grp.id; });
-          engine.save();
-          ctx.closeModal();
-          ctx.toast('모둠방을 삭제했습니다.', 'success');
-          ctx.refresh();
+          if (!confirm(`'${grp.name}' 모둠방을 삭제하시겠습니까?\n남은 돈은 모둠원에게 똑같이 나누고, 나머지는 국고로 보냅니다.`)) return;
+          try {
+            const result = engine.deleteGroup(grp.id);
+            ctx.closeModal();
+            ctx.toast(`모둠방을 삭제했습니다. (1인당 ${fmt(result.share, unit)} 분배, 국고 ${fmt(result.remainder, unit)})`, 'success');
+            ctx.refresh();
+          } catch (err) { ctx.toast(err.message, 'error'); }
         };
       });
     }
