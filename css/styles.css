@@ -171,6 +171,13 @@ body {
   margin-bottom: 24px;
 }
 
+.school-logo {
+  display: block;
+  height: 84px;
+  width: auto;
+  margin: 0 auto 12px;
+}
+
 .brand-badge {
   display: inline-block;
   background: var(--accent-yellow-soft);
@@ -254,7 +261,8 @@ body {
 }
 
 .logo-icon {
-  font-size: 26px;
+  height: 44px;
+  width: auto;
 }
 
 .topbar-title {
