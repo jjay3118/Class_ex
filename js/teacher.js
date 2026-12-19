@@ -680,6 +680,7 @@
               <select id="rf-type">
                 <option value="REWARD">🎁 칭찬 상금 (+)</option>
                 <option value="FINE">⚠️ 과태료/벌금 (-)</option>
+                <option value="LATE">⏰ 지각 벌금 (-)</option>
               </select>
             </div>
             <div class="form-group">
@@ -694,6 +695,20 @@
           <button type="submit" class="btn btn-primary btn-block">처리하기</button>
         </form>
       `, function (modalEl) {
+        const typeEl = modalEl.querySelector('#rf-type');
+        const amountEl = modalEl.querySelector('#rf-amount');
+        const memoEl = modalEl.querySelector('#rf-memo');
+        // 지각을 고르면 설정된 금액과 사유를 자동으로 채움 (수정 가능)
+        typeEl.onchange = function () {
+          if (typeEl.value === 'LATE') {
+            amountEl.value = engine.getLateFine();
+            memoEl.value = '지각';
+          } else if (memoEl.value === '지각') {
+            amountEl.value = 100;
+            memoEl.value = '';
+          }
+        };
+
         modalEl.querySelector('#modal-rf-form').onsubmit = function (e) {
           e.preventDefault();
           const stuId = modalEl.querySelector('#rf-stu').value;
@@ -1289,6 +1304,10 @@
                 <label>학생 1인당 하루 송금 한도 (0이면 송금 금지)</label>
                 <input type="number" id="set-p2p" min="0" value="${cls.p2pDailyLimit}" required />
               </div>
+              <div class="form-group">
+                <label>지각 벌금 (1회)</label>
+                <input type="number" id="set-late" min="1" value="${engine.getLateFine()}" required />
+              </div>
               <button type="submit" class="btn btn-primary btn-block">설정 저장</button>
             </form>
           </div>
@@ -1321,6 +1340,7 @@
         cls.incomeTaxRate = Number(container.querySelector('#set-income-tax').value);
         cls.vatRate = Number(container.querySelector('#set-vat').value);
         cls.p2pDailyLimit = Number(container.querySelector('#set-p2p').value);
+        cls.lateFine = Number(container.querySelector('#set-late').value);
         engine.save();
         ctx.toast('학급 설정이 저장되었습니다.', 'success');
         ctx.refresh();

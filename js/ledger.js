@@ -408,6 +408,11 @@
     return tx;
   };
 
+  // 설정 전이거나 예전 데이터면 기본 100
+  LedgerEngine.prototype.getLateFine = function () {
+    return Number(this.state.classroom.lateFine) || 100;
+  };
+
   LedgerEngine.prototype.chargeFineFromStudent = function (studentId, amount, memo) {
     const stu = this.getStudent(studentId);
     if (!stu) throw new Error('학생을 찾을 수 없습니다.');
