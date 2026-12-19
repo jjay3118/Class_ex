@@ -58,7 +58,7 @@
     return {
       classroom: {
         id: 'cls_default',
-        name: '5학년 1반 경제교실',
+        name: '3학년 1반 경제교실',
         classCode: '5010',
         teacherPin: '0000',
         currencyName: '포인트',
@@ -96,7 +96,7 @@
     const state = createEmptyState();
     state.classroom = {
       id: 'cls_demo',
-      name: '5학년 1반 행복경제교실',
+      name: '3학년 1반 행복경제교실',
       classCode: '5010',
       teacherPin: '0000',
       currencyName: '포인트',
@@ -234,7 +234,7 @@
     state.stockNews = [
       {
         id: 'news_1',
-        title: '[속보] 5학년 1반 복도 질서 최우수 학급 선정!',
+        title: '[속보] 3학년 1반 복도 질서 최우수 학급 선정!',
         content: '이번 주 복도 질서 점수가 만점을 기록하며 우리반 질서 지수 주가가 20% 상승했습니다.',
         stockId: 'stk_1',
         createdAt: dNow
@@ -1007,6 +1007,8 @@
         const parsed = JSON.parse(raw);
         if (parsed && parsed.classroom && parsed.accounts) {
           if (!parsed.groups) parsed.groups = [];
+          // 예전 기본 학급명이 저장된 기기는 새 이름으로 변경 (직접 정한 이름은 유지)
+          if (parsed.classroom.name === '5학년 1반 행복경제교실') parsed.classroom.name = '3학년 1반 행복경제교실';
           return new LedgerEngine(parsed);
         }
       }
