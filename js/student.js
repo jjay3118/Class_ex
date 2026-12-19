@@ -633,6 +633,72 @@
       });
     },
 
+    openDraftModal: function (ctx, groupId, draftId) {
+      const engine = ctx.engine;
+      const stuId = ctx.session.studentId;
+      const grp = engine.getGroup(groupId);
+      if (!grp) return;
+      const draft = (grp.drafts || []).find(function (d) { return d.id === draftId; });
+      let savedTitle = draft ? draft.title : '';
+      let savedContent = draft ? draft.content : '';
+      let titleEl;
+      let contentEl;
+
+      ctx.openModal(draft ? '원고 고치기' : '새 원고 쓰기', `
+        <form id="modal-draft-form">
+          <div class="form-group">
+            <label for="draft-title">제목</label>
+            <input type="text" id="draft-title" maxlength="50" placeholder="예: 우리 모둠 경제 신문 기사" required />
+          </div>
+          <div class="form-group">
+            <label for="draft-content">내용</label>
+            <textarea id="draft-content" rows="14" maxlength="10000" style="line-height:1.8;resize:vertical;" placeholder="여기에 원고를 써 보세요."></textarea>
+            <div id="draft-count" class="text-muted text-right" style="font-size:12px;margin-top:4px;"></div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            ${draft && draft.authorId === stuId ? '<button type="button" class="btn btn-danger" id="btn-draft-delete">삭제</button>' : ''}
+            <button type="submit" class="btn btn-primary" style="flex:1;">저장하기</button>
+          </div>
+        </form>
+      `, function (modalEl) {
+        titleEl = modalEl.querySelector('#draft-title');
+        contentEl = modalEl.querySelector('#draft-content');
+        titleEl.value = savedTitle;
+        contentEl.value = savedContent;
+
+        function updateCount() {
+          const text = contentEl.value;
+          modalEl.querySelector('#draft-count').textContent =
+            `공백 포함 ${fmt(text.length)}자 · 공백 제외 ${fmt(text.replace(/\s/g, '').length)}자`;
+        }
+        contentEl.oninput = updateCount;
+        updateCount();
+
+        modalEl.querySelector('#modal-draft-form').onsubmit = function (e) {
+          e.preventDefault();
+          try {
+            engine.saveGroupDraft(groupId, draft ? draft.id : null, stuId, titleEl.value, contentEl.value);
+            ctx.closeModal();
+            ctx.toast('원고를 저장했습니다.', 'success');
+            ctx.refresh();
+          } catch (err) { ctx.toast(err.message, 'error'); }
+        };
+
+        const delBtn = modalEl.querySelector('#btn-draft-delete');
+        if (delBtn) delBtn.onclick = function () {
+          if (!confirm('이 원고를 삭제할까요? 되돌릴 수 없습니다.')) return;
+          try {
+            engine.deleteGroupDraft(groupId, draft.id, stuId);
+            ctx.closeModal();
+            ctx.toast('원고를 삭제했습니다.', 'success');
+            ctx.refresh();
+          } catch (err) { ctx.toast(err.message, 'error'); }
+        };
+      }, function () {
+        return titleEl.value !== savedTitle || contentEl.value !== savedContent;
+      });
+    },
+
     renderGroups: function (container, ctx) {
       const engine = ctx.engine;
       const state = engine.state;
@@ -661,6 +727,18 @@
             </div>
           `;
         }).join('') || '<p class="text-muted" style="font-size:13px;">아직 모둠원들이 남긴 글이 없습니다.</p>';
+
+        const draftsHtml = (g.drafts || []).map(function (d) {
+          return `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+              <div style="min-width:0;">
+                <strong style="overflow-wrap:anywhere;">${esc(d.title)}</strong>
+                <div class="text-muted" style="font-size:12px;">${fmt(d.content.length)}자 · 마지막 수정 ${esc(d.updatedBy)} ${L.formatDate(d.updatedAt)}</div>
+              </div>
+              <button class="btn btn-outline btn-sm" style="flex-shrink:0;" data-open-draft="${d.id}" data-grp-id="${g.id}">열기</button>
+            </div>
+          `;
+        }).join('') || '<p class="text-muted" style="font-size:13px;">아직 작성한 원고가 없습니다.</p>';
 
         const grpTxs = state.transactions.filter(function (tx) {
           return tx.fromAccountId === g.accountId || tx.toAccountId === g.accountId;
@@ -707,6 +785,14 @@
                 ${txHtml}
               </div>
             </div>
+
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <h4 style="margin:0;font-size:14px;">📝 모둠 원고</h4>
+                <button class="btn btn-primary btn-sm" data-new-draft="${g.id}">+ 새 원고 쓰기</button>
+              </div>
+              ${draftsHtml}
+            </div>
           </div>
         `;
       }).join('') || `
@@ -722,6 +808,15 @@
         </div>
         ${cardsHtml}
       `;
+
+      container.querySelectorAll('[data-new-draft]').forEach(function (btn) {
+        btn.onclick = function () { StudentModule.openDraftModal(ctx, btn.getAttribute('data-new-draft'), null); };
+      });
+      container.querySelectorAll('[data-open-draft]').forEach(function (btn) {
+        btn.onclick = function () {
+          StudentModule.openDraftModal(ctx, btn.getAttribute('data-grp-id'), btn.getAttribute('data-open-draft'));
+        };
+      });
 
       container.querySelectorAll('.grp-note-form').forEach(function (form) {
         form.onsubmit = function (e) {

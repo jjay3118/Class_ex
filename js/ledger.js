@@ -1005,6 +1005,46 @@
     return note;
   };
 
+  /**
+   * 모둠 원고 저장: draftId가 없으면 새 원고, 있으면 기존 원고 수정 (모둠원이면 누구나 수정)
+   */
+  LedgerEngine.prototype.saveGroupDraft = function (groupId, draftId, studentId, title, content) {
+    const grp = this.getGroup(groupId);
+    const stu = this.getStudent(studentId);
+    if (!grp) throw new Error('모둠을 찾을 수 없습니다.');
+    if (!stu || (grp.memberIds || []).indexOf(studentId) === -1) throw new Error('모둠원만 원고를 쓸 수 있습니다.');
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) throw new Error('원고 제목을 입력해 주세요.');
+    if (String(content || '').length > 10000) throw new Error('원고는 10,000자까지 쓸 수 있습니다.');
+
+    if (!grp.drafts) grp.drafts = [];
+    const name = `${stu.number}번 ${stu.name}`;
+    let draft;
+    if (draftId) {
+      draft = grp.drafts.find(function (d) { return d.id === draftId; });
+      if (!draft) throw new Error('원고를 찾을 수 없습니다.');
+    } else {
+      draft = { id: generateId('draft'), authorId: stu.id, authorName: name, createdAt: nowIso() };
+      grp.drafts.unshift(draft);
+    }
+    draft.title = cleanTitle;
+    draft.content = String(content || '');
+    draft.updatedBy = name;
+    draft.updatedAt = nowIso();
+    this.save();
+    return draft;
+  };
+
+  // studentId가 있으면 처음 쓴 학생만 삭제 가능, 없으면 교사 삭제
+  LedgerEngine.prototype.deleteGroupDraft = function (groupId, draftId, studentId) {
+    const grp = this.getGroup(groupId);
+    const draft = grp && (grp.drafts || []).find(function (d) { return d.id === draftId; });
+    if (!draft) throw new Error('원고를 찾을 수 없습니다.');
+    if (studentId && draft.authorId !== studentId) throw new Error('처음 쓴 사람만 삭제할 수 있습니다.');
+    grp.drafts = grp.drafts.filter(function (d) { return d.id !== draftId; });
+    this.save();
+  };
+
   function loadOrCreateEngine() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);

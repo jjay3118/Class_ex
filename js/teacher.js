@@ -1551,6 +1551,34 @@
       });
     },
 
+    openDraftReader: function (ctx, groupId, draftId) {
+      const engine = ctx.engine;
+      const grp = engine.getGroup(groupId);
+      const draft = grp && (grp.drafts || []).find(function (d) { return d.id === draftId; });
+      if (!draft) return;
+
+      ctx.openModal(draft.title, `
+        <div class="text-muted" style="font-size:12.5px;margin-bottom:10px;">
+          ${esc(grp.name)} · 처음 쓴 사람 ${esc(draft.authorName)} · 마지막 수정 ${esc(draft.updatedBy)} ${L.formatDate(draft.updatedAt)} · ${fmt(draft.content.length)}자
+        </div>
+        <div id="draft-read-body" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:14px;background:var(--surface-alt);border-radius:8px;margin-bottom:14px;">${esc(draft.content) || '<span class="text-muted">내용이 없습니다.</span>'}</div>
+        <div style="display:flex;justify-content:space-between;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-draft-back">← 모둠방으로</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-draft-remove">원고 삭제</button>
+        </div>
+      `, function (modalEl) {
+        modalEl.querySelector('#btn-draft-back').onclick = function () { TeacherModule.openGroupRoomModal(ctx, groupId); };
+        modalEl.querySelector('#btn-draft-remove').onclick = function () {
+          if (!confirm(`'${draft.title}' 원고를 삭제할까요? 되돌릴 수 없습니다.`)) return;
+          try {
+            engine.deleteGroupDraft(groupId, draftId);
+            ctx.toast('원고를 삭제했습니다.', 'success');
+            TeacherModule.openGroupRoomModal(ctx, groupId);
+          } catch (err) { ctx.toast(err.message, 'error'); }
+        };
+      });
+    },
+
     openGroupRoomModal: function (ctx, groupId) {
       const engine = ctx.engine;
       const grp = engine.getGroup(groupId);
@@ -1566,6 +1594,18 @@
           </div>
         `;
       }).join('') || '<p class="text-muted" style="font-size:13px;">아직 작성된 모둠 활동 기록이 없습니다.</p>';
+
+      const draftsHtml = (grp.drafts || []).map(function (d) {
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+            <div style="min-width:0;">
+              <strong style="font-size:13.5px;overflow-wrap:anywhere;">${esc(d.title)}</strong>
+              <div class="text-muted" style="font-size:12px;">${fmt(d.content.length)}자 · 마지막 수정 ${esc(d.updatedBy)} ${L.formatDate(d.updatedAt)}</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" data-read-draft="${d.id}">읽기</button>
+          </div>
+        `;
+      }).join('') || '<p class="text-muted" style="font-size:13px;">아직 작성한 원고가 없습니다.</p>';
 
       ctx.openModal(`🏕️ ${grp.name}`, `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--primary-soft);border-radius:10px;margin-bottom:14px;">
@@ -1583,6 +1623,11 @@
 
         <div style="max-height:220px;overflow-y:auto;margin-bottom:14px;">
           ${notesHtml}
+        </div>
+
+        <h4 style="margin:0 0 6px;font-size:14px;">📝 모둠 원고</h4>
+        <div style="max-height:200px;overflow-y:auto;margin-bottom:14px;">
+          ${draftsHtml}
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
@@ -1605,8 +1650,12 @@
           TeacherModule.openGroupRoomModal(ctx, grp.id);
         };
 
+        modalEl.querySelectorAll('[data-read-draft]').forEach(function (btn) {
+          btn.onclick = function () { TeacherModule.openDraftReader(ctx, grp.id, btn.getAttribute('data-read-draft')); };
+        });
+
         modalEl.querySelector('#btn-grp-delete').onclick = function () {
-          if (!confirm(`'${grp.name}' 모둠방을 삭제하시겠습니까?\n남은 돈은 모둠원에게 똑같이 나누고, 나머지는 국고로 보냅니다.`)) return;
+          if (!confirm(`'${grp.name}' 모둠방을 삭제하시겠습니까?\n활동 기록과 원고도 함께 삭제됩니다.\n남은 돈은 모둠원에게 똑같이 나누고, 나머지는 국고로 보냅니다.`)) return;
           try {
             const result = engine.deleteGroup(grp.id);
             ctx.closeModal();

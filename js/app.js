@@ -50,7 +50,12 @@
     toast('저장하지 못했습니다! 화면을 닫지 말고 학급 설정에서 JSON 백업을 받아 주세요.', 'error');
   };
 
-  function openModal(title, htmlContent, onBind) {
+  // 창에 저장하지 않은 글이 있으면 true를 돌려주는 함수
+  let hasUnsaved = null;
+
+  // isDirty를 넘기면 저장하지 않은 글이 있을 때 닫기 전에 확인
+  function openModal(title, htmlContent, onBind, isDirty) {
+    hasUnsaved = isDirty || null;
     modalTitle.textContent = title;
     modalBody.innerHTML = htmlContent;
     modalBackdrop.classList.remove('hidden');
@@ -60,13 +65,26 @@
   }
 
   function closeModal() {
+    hasUnsaved = null;
     modalBackdrop.classList.add('hidden');
     modalBody.innerHTML = '';
   }
 
-  document.getElementById('modal-close').onclick = closeModal;
+  function requestCloseModal() {
+    if (hasUnsaved && hasUnsaved() && !confirm('저장하지 않은 글이 있습니다. 저장하지 않고 닫을까요?')) return;
+    closeModal();
+  }
+
+  window.addEventListener('beforeunload', function (e) {
+    if (hasUnsaved && hasUnsaved()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  document.getElementById('modal-close').onclick = requestCloseModal;
   modalBackdrop.onclick = function (e) {
-    if (e.target === modalBackdrop) closeModal();
+    if (e.target === modalBackdrop) requestCloseModal();
   };
 
   function populateLoginUI() {
